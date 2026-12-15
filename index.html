@@ -2278,7 +2278,7 @@ WM.VISUAL_DATA = {"scene": {"schemaVersion": 1, "kind": "wm-scene", "bg": {"mode
 // Ползунки в читах меняют значения поверх этого файла (хранятся в браузере), «Скопировать значения» отдаёт JSON.
 window.WM = window.WM || {};
 WM.CONFIG = {
-  VERSION: 'v3.10-rc1',   // 15.12 сборка Netlify по слову заказчика («на этом версию считаем завершённой»; v3.10: графика Codex, zsort, движение F, рефреш, начало до Казармы, демо-бой, окно выбора ветки); 14.12 — v3.9-rc1, сборка Netlify по слову заказчика (v3.9: Кузница, отряд 10, переход d, подгонка); 11.12 — v3.8-rc1; коротко — видна в паузе; что в версии — README.md
+  VERSION: 'v3.10-rc2',   // 15.12 обновление сайта GitHub Pages по слову заказчика (демо-бой из настроек сразу, D252); v3.10-rc1 — 15.12 сборка Netlify по слову заказчика («на этом версию считаем завершённой»; v3.10: графика Codex, zsort, движение F, рефреш, начало до Казармы, демо-бой, окно выбора ветки); 14.12 — v3.9-rc1, сборка Netlify по слову заказчика (v3.9: Кузница, отряд 10, переход d, подгонка); 11.12 — v3.8-rc1; коротко — видна в паузе; что в версии — README.md
 
   // ---------- режимы (читы) ----------
   PROFILE: 'barracks',      // численность: 'barracks' — «Только Казарма» (по умолчанию), 'level' — «Рост от уровня»
@@ -3253,10 +3253,13 @@ WM.CONFIG.START = {
 // DEF в demobattle.js (ключи этого блока — поверх них). Механику боя не меняет.
 //   on: пункт «Демо-бой» есть (после первой победы в своём прогрессе); ?demob=0 — пункта нет, игра как была
 //   where: 'both' | 'camp' | 'pause' — шестерёнка лагеря и пауза боя / только лагерь / только пауза; ?dbwhere=camp
-WM.CONFIG.DEMOB = { on: true, where: 'both' };
+// 15.12 заказчик: «чтобы демо-бой можно было запустить из настроек без ограничений (сразу)» — needWin false: пункт виден
+// сразу, без первой победы; ?dbwin=1 — как было (после первой победы в своём прогрессе)
+WM.CONFIG.DEMOB = { on: true, where: 'both', needWin: false };
 { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams(''), B = WM.CONFIG.DEMOB;
   if (/^(0|off)$/.test(q.get('demob') || '')) B.on = false;
-  if (/^(both|camp|pause)$/.test(q.get('dbwhere') || '')) B.where = q.get('dbwhere'); }
+  if (/^(both|camp|pause)$/.test(q.get('dbwhere') || '')) B.where = q.get('dbwhere');
+  if (q.get('dbwin')) B.needWin = !/^(0|off)$/.test(q.get('dbwin')); }
 
 // ---------- v3.10 (merge-choice, 15.12): окно выбора ветки на телефоне ----------
 // Заказчик 15.12: «посмотри кейсы, как помещаются много карточек отрядов на выборе на экране телефона… какие импрувы»;
@@ -26078,8 +26081,10 @@ WM.META_ISL = {"island_c1": [0.5, 0.64], "island_c2": [0.5, 0.64], "island_c3": 
   // Выход — «В лагерь» из паузы или итога, любой путь в лагерь (showCamp) и перезагрузка: назад на свой прогресс; вошли из боя —
   // в лагере «Продолжить» (снимок начала подготовки остался в сохранении). Энергии демо-бой не стоит. ?demob=0 — пункта нет.
   const demoOk = () => !!(WM.demob && WM.demob.on());
-  // пункт меню: флаг, место (config.js DEMOB.where) и первая победа в своём прогрессе (до неё — урок 1-1 без отвлечений)
-  const demoAvail = (place) => demoOk() && WM.demob.where(place) && Object.keys(st.progress || {}).some((k) => (st.progress[k] || {}).won);
+  // пункт меню: флаг, место (config.js DEMOB.where); 15.12 заказчик: «чтобы демо-бой можно было запустить из настроек без
+  // ограничений (сразу)» — первая победа не нужна (DEMOB.needWin false; ?dbwin=1 — как было: после первой победы)
+  const demoAvail = (place) => demoOk() && !demoReal && WM.demob.where(place)
+    && (!WM.CONFIG.DEMOB.needWin || Object.keys(st.progress || {}).some((k) => (st.progress[k] || {}).won));
   // окно колоды; back — что делать по «Закрыть» (по умолчанию: в бою — играть дальше, в лагере — лагерь под окном)
   function demoOpen(back) {
     if (!demoOk()) return;
