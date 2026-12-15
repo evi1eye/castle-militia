@@ -2278,7 +2278,7 @@ WM.VISUAL_DATA = {"scene": {"schemaVersion": 1, "kind": "wm-scene", "bg": {"mode
 // Ползунки в читах меняют значения поверх этого файла (хранятся в браузере), «Скопировать значения» отдаёт JSON.
 window.WM = window.WM || {};
 WM.CONFIG = {
-  VERSION: 'v3.10-rc2',   // 15.12 обновление сайта GitHub Pages по слову заказчика (демо-бой из настроек сразу, D252); v3.10-rc1 — 15.12 сборка Netlify по слову заказчика («на этом версию считаем завершённой»; v3.10: графика Codex, zsort, движение F, рефреш, начало до Казармы, демо-бой, окно выбора ветки); 14.12 — v3.9-rc1, сборка Netlify по слову заказчика (v3.9: Кузница, отряд 10, переход d, подгонка); 11.12 — v3.8-rc1; коротко — видна в паузе; что в версии — README.md
+  VERSION: 'v3.10-rc3',   // 15.12 обновление сайта GitHub Pages по слову заказчика (плавность расстановки и боя, D253–D255); v3.10-rc2 — 15.12 сайт (демо-бой из настроек сразу, D252); v3.10-rc1 — 15.12 сборка Netlify по слову заказчика («на этом версию считаем завершённой»; v3.10: графика Codex, zsort, движение F, рефреш, начало до Казармы, демо-бой, окно выбора ветки); 14.12 — v3.9-rc1, сборка Netlify по слову заказчика (v3.9: Кузница, отряд 10, переход d, подгонка); 11.12 — v3.8-rc1; коротко — видна в паузе; что в версии — README.md
 
   // ---------- режимы (читы) ----------
   PROFILE: 'barracks',      // численность: 'barracks' — «Только Казарма» (по умолчанию), 'level' — «Рост от уровня»
@@ -3047,7 +3047,10 @@ if (typeof location !== 'undefined' && /[?&]pfix=0\b/.test(location.search)) WM.
 // раз (serve.py отдаёт no-store) — локальный сервер отбивал соединения. D156 переделан: атлас скачивается один раз (свой
 // loadTexture: fetch → Blob → ImageBitmap; вытесненный — из того же Blob). По умолчанию пока выключен — включить ?bitmap=1;
 // вернуть по умолчанию — после проверки на iPhone заказчика
-WM.CONFIG.PERF = { dprCap: 2, spineFast: true, hitTint: true, domDiff: true, badgeCache: true, bitmap: false, bitmapMax: 24, gl: false };
+// 15.12 (battle-perf, заказчик: «да, включай оба»): bitmap и gl — по умолчанию. На iPhone заказчика с ?gl=1 бой — стабильные
+// 60 FPS (30 было из-за режима энергосбережения); bitmap снимает раскодировку атласов в кадре первого боя (худший кадр
+// 1039 → 377 мс при CPU ×4). Откат: ?gl=0, ?bitmap=0 (или ?perffix=0 — всё как до D151)
+WM.CONFIG.PERF = { dprCap: 2, spineFast: true, hitTint: true, domDiff: true, badgeCache: true, bitmap: true, bitmapMax: 24, gl: true };
 { const q = typeof location !== 'undefined' ? location.search : '', P = WM.CONFIG.PERF;
   if (/[?&]perffix=0\b/.test(q)) Object.assign(P, { dprCap: 0, spineFast: false, hitTint: false, domDiff: false, badgeCache: false, bitmap: false, gl: false });
   const m = /[?&]dprcap=([\d.]+)/.exec(q); if (m) P.dprCap = +m[1] >= 1 ? +m[1] : 0;
@@ -3274,6 +3277,47 @@ WM.CONFIG.MCHOICE = { on: true, fit: true, rows: true };
   if (/^(0|off)$/.test(q.get('mchoice') || '')) M.on = false;
   if (q.get('mcfit')) M.fit = q.get('mcfit') !== '0';
   if (q.get('mcrows')) M.rows = q.get('mcrows') !== '0'; }
+
+// ---------- v3.10 (prep-perf, 15.12): плавность расстановки ----------
+// Заказчик 15.12: «проверь перф во время расстановки, как будто FPS маловато», «как будто недостаточно плавно всё именно на
+// расстановке». Замер и причины — docs/handoff/sessions/prep-perf.md (стенд tools/prep_perf.js + prep_perf_cdp.py). Вид и
+// механику не меняют: те же картинки, те же числа, тот же отклик на палец.
+//   power  — число силы армии пишется в страницу только когда меняется (было: каждый кадр, и браузер каждый кадр пересчитывал
+//            стили и раскладку всей страницы и перерисовывал её слой); сама сила — заново только при изменении поля (и не реже
+//            раза в 0,5 с); ?ppower=0
+//   drag   — перенос юнита и карты: место корзины меряется раз за перенос (было: на каждое движение пальца сразу после записи
+//            в страницу — принудительная раскладка); корзина, «±N» у силы — только изменения; прогноз силы и вид мерджа —
+//            раз на клетку под пальцем, а не на каждое движение; ?pdrag=0
+//   badges — значки уровня и «×N» отрядов на клетках — из кэша картинок, как в бою (PERF.badgeCache): без разбора шрифта и
+//            текста каждый кадр; ?pbadge=0
+//   glow   — вариант (вид чуть другой; заказчик 15.12: «оставь подсветку как есть» — выключен, только для сравнения): свечение пар при переносе и у выбранного юнита
+//            (merge_ui «e») — объект один раз в буфер и три штампа с тенями вместо трёх отрисовок с тенью каждой части
+//            (~45 размытий на отряд за кадр → 3); ореол — от силуэта всего отряда; ?pglow=1 — включить
+//   ?prepperf=0 — всё выключено, как было
+WM.CONFIG.PREPPERF = { on: true, power: true, drag: true, badges: true, glow: false };
+{ const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams(''), P = WM.CONFIG.PREPPERF;
+  if (/^(0|off)$/.test(q.get('prepperf') || '')) P.on = false;
+  for (const [k, f] of [['power', 'ppower'], ['drag', 'pdrag'], ['badges', 'pbadge'], ['glow', 'pglow']]) if (q.get(f)) P[k] = !/^(0|off)$/.test(q.get(f)); }
+
+// ---------- v3.10 (battle-perf, 15.12): цена кадра боя и рывки первого боя (docs/handoff/sessions/battle-perf.md) ----------
+// Вид и механика те же. Замер (CPU ×4, 390×664, DPR 3): в первом бою страницы кадры до 1–1,4 с — атласы Spine раскодируются
+// на главном потоке в миг первого рисунка (Decode Image), во втором — снова, у разворотов врагов (rear) и покадровых атак (fbf),
+// которых в первом бою не было; точка лука (spinefig.bowOf) читает пиксели 512×512 на каждый новый кадр лучника и мага.
+//   prewarm — прогрев боя на подготовке (раз в 0,5 с по полю): рост по силуэту (visFrac, см. visBox) — всегда; с ?bitmap=1 —
+//     ещё данные и атласы Spine отрядов поля (с рядовыми) и их покадровых атак (было — в миг «В бой»): загрузка, разбор JSON и
+//     раскодирование (в фоне) — до боя. Без ?bitmap=1 атласы заранее не грузятся: раскодировка всё равно в кадре, и прогретые
+//     раскодировались бы все в первом кадре боя разом (худший кадр 1,4–1,6 с против 0,85–1,0 с); ?bwarm=0
+//   packBm — атласы разворотов врагов (rear.js) и покадровых атак (fbf.js) — тем же путём, что атласы бойцов при PERF.bitmap
+//     (fetch → Blob → ImageBitmap, раскодирование в фоне, не в кадре); без ?bitmap=1 не действует; ?packbm=0
+//   bowBox — точка лука: пиксели читаются в рамке частей кадра (+4 px), а не всё поле 512×512 — ответ тот же; ?bowbox=0
+//   visBox — рост по видимому силуэту (visual.visFrac, ≈ 20 мс на код при CPU ×4; первый кадр боя считал 10–15 кодов разом):
+//     пиксели — в рамке рисунка, а не весь холст 700×640 — ответ тот же; prewarm считает его заранее на подготовке (по коду
+//     раз в 0,25 с: отряды поля, эталон роста, все враги); ?visbox=0
+//   ?bperf=0 — всё выключено, как было
+WM.CONFIG.BPERF = { on: true, prewarm: true, packBm: true, bowBox: true, visBox: true };
+{ const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams(''), B = WM.CONFIG.BPERF;
+  if (/^(0|off)$/.test(q.get('bperf') || '')) B.on = false;
+  for (const [k, f] of [['prewarm', 'bwarm'], ['packBm', 'packbm'], ['bowBox', 'bowbox'], ['visBox', 'visbox']]) { const v = q.get(f); if (v != null) B[k] = !/^(0|off)$/.test(v); } }
 
 ;
 
@@ -8601,8 +8645,21 @@ WM.SPRITES_DEMO = {"ataman": {"ax": 0.4234, "ay": 0.9997, "vsThief": 2.2, "base"
     const H = 200, cw = 700, ch = 640, c = document.createElement('canvas'); c.width = cw; c.height = ch;
     const x = c.getContext('2d', { willReadFrequently: true });
     draw(x, id, cw / 2, 480, H, { noShadow: true });
-    const d = x.getImageData(0, 0, cw, ch).data, row = (y) => { for (let i = y * cw * 4 + 3, e = i + cw * 4; i < e; i += 4) if (d[i] > 40) return true; return false; };
-    const col = (c) => { for (let i = c * 4 + 3; i < d.length; i += cw * 4) if (d[i] > 40) return true; return false; };
+    // v3.10 battle-perf (BPERF.visBox, ?visbox=0 — как было): пиксели читаются в рамке рисунка (рост, якорь, ширина с обеих
+    // сторон — на случай отражения, обводка + 3 px), а не весь холст 700×640: снаружи рамки прозрачно — ответ тот же, а
+    // getImageData и обход — в разы меньше (было ≈ 20 мс на код при CPU ×4, первый кадр боя считал 10–15 кодов разом)
+    let X0 = 0, Y0 = 0, RW = cw, RH = ch;
+    { const B = WM.CONFIG && WM.CONFIG.BPERF, S = U.sprite;
+      if (B && B.on && B.visBox && S && im.height > 0) {
+        const H0 = H * (S.scale || 1), w = H0 * im.width / im.height, ax = S.ax != null ? S.ax : 0.5, ay = S.ay != null ? S.ay : 1;
+        const r = (S.outline > 0 ? S.outline : 0) + 3, hx = w * (Math.abs(ax) + 1) + r;
+        const bx0 = Math.max(0, Math.floor(cw / 2 - hx)), bx1 = Math.min(cw, Math.ceil(cw / 2 + hx));
+        const by0 = Math.max(0, Math.floor(480 - H0 * ay - r)), by1 = Math.min(ch, Math.ceil(480 - H0 * ay + H0 + r));
+        if (isFinite(bx0 + bx1 + by0 + by1) && bx1 > bx0 && by1 > by0) { X0 = bx0; Y0 = by0; RW = bx1 - bx0; RH = by1 - by0; }
+      } }
+    const d = x.getImageData(X0, Y0, RW, RH).data;
+    const row = (y) => { if (y < Y0 || y >= Y0 + RH) return false; for (let i = (y - Y0) * RW * 4 + 3, e = i + RW * 4; i < e; i += 4) if (d[i] > 40) return true; return false; };
+    const col = (c) => { if (c < X0 || c >= X0 + RW) return false; for (let i = (c - X0) * 4 + 3; i < d.length; i += RW * 4) if (d[i] > 40) return true; return false; };
     let y0 = 0, y1 = ch - 1, x0 = 0, x1 = cw - 1;
     while (y0 < ch && !row(y0)) y0++;
     while (y1 > y0 && !row(y1)) y1--;
@@ -10108,6 +10165,9 @@ WM.SPRITES_DEMO = {"ataman": {"ax": 0.4234, "ay": 0.9997, "vsThief": 2.2, "base"
   // экрана; при камере у штаба (масштаб между шагами) — растягивается на долю процента. ?badgecache=0 — рисуем как было
   const BCACHE = new Map();
   const BCON = () => !!(WM.CONFIG.PERF && WM.CONFIG.PERF.badgeCache);
+  // v3.10 (prep-perf, PREPPERF.badges): значки уровня и «×N» отрядов на клетках подготовки — тем же кэшем (раньше кэш был только в
+  // бою: на подготовке каждый кадр разбирался шрифт и рисовался текст ~26 раз). ?pbadge=0 — как было
+  const PPB = () => { const P = C().PREPPERF; return !!(P && P.on && P.badges); };
   function viaCache(ctx, key, x, y, w, h, ax, ay, fn) {
     const m = ctx.getTransform();
     if (Math.abs(m.b) > 1e-6 || Math.abs(m.c) > 1e-6 || !(m.a > 0) || !(m.d > 0)) return false;
@@ -10255,7 +10315,7 @@ WM.SPRITES_DEMO = {"ataman": {"ax": 0.4234, "ay": 0.9997, "vsThief": 2.2, "base"
           const sp = st && isLast ? VI.scalePose(st, 2) : st;   // у v1 последняя фигурка «подпрыгивает» вдвое
           sprite(ctx, soldier && p !== pts[0] ? soldier : spr, p.x, p.y, fh * (1 + last), { flash, flip: P.flipAlt && p.i % 2 === 1, pose: VI.mix(idle(p.i * 1.7 + o.id), sp), unit });
         }
-        if (n > kMax) pillN(ctx, R.x + R.w - 2 + BD.count.x * s, R.y + 2 + BD.count.y * s, Math.max(BD.count.minPx, s * BD.count.size), Math.round(n));
+        if (n > kMax) (PPB() ? pillNC : pillN)(ctx, R.x + R.w - 2 + BD.count.x * s, R.y + 2 + BD.count.y * s, Math.max(BD.count.minPx, s * BD.count.size), Math.round(n));   // v3.10 prep-perf: из кэша
       }
       if (!opts.battle && BD.show) lvMark(ctx, o, R, opts, BD.squad);
     } else {
@@ -10285,7 +10345,7 @@ WM.SPRITES_DEMO = {"ataman": {"ax": 0.4234, "ay": 0.9997, "vsThief": 2.2, "base"
     putBadge(ctx, opts, () => {
       const std = (col2, r2, cueCol) => { const R2 = r2 || r;   // v3.7: merge_ui (b — цвет уровня и размер, c — кольцо цвета пары)
         if (cue) { ctx.fillStyle = cueCol || '#41c531'; ctx.beginPath(); ctx.arc(x, y, R2 + (BD.ring > 0 ? BD.ring : 0) + (opts.mergeHot ? 3.5 : 2.5), 0, 7); ctx.fill(); }
-        badge(ctx, x, y, R2, o.lvl, col2 || col, o.stars);
+        (PPB() ? badgeC : badge)(ctx, x, y, R2, o.lvl, col2 || col, o.stars);   // v3.10 prep-perf: из кэша (PREPPERF.badges)
         if (cue) upCue(ctx, x, y, R2, cue === 'star' ? 'star' : 'up', opts.mergeHot ? 1.2 : 1);
         else if (opts.pairCue) upCue(ctx, x, y, R2, 'up', 0.78);
       };
@@ -11222,6 +11282,7 @@ WM.SPINE_LIST = {"A1_back": {"rx": 85.2, "ry": 318.0, "cls": "bow", "front": fal
         const root = look || LIST[code];
         const boxer = contact && (code === 'G3r_back' || code === 'G4r_back');
         D[code] = { sd, asd, dense, action, impact, contact, boxer, looks: !!look, rx: root.rx, ry: root.ry, info: LIST[code] };
+        if (warmSet.delete(code)) D[code].lastDraw = ++drawClock;   // v3.10 battle-perf: прогрет к бою — не вытеснять первым
         toBitmaps(D[code], atlas);   // v3.8 wm-perf (D156)
       } catch (e) { failed('data', e); }
     };
@@ -11230,6 +11291,14 @@ WM.SPINE_LIST = {"A1_back": {"rx": 85.2, "ry": 318.0, "cls": "bow", "front": fal
     am.loadTextureAtlas(a, done, fail);
   }
   function data(code) { if (!has(code)) return null; load(code); const d = D[code]; return d && typeof d === 'object' ? d : null; }
+  // v3.10 battle-perf (BPERF.prewarm): загрузить заранее (подготовка, battleview.prewarm). Атлас прогретого кода — «нужен
+  // сейчас» для вытеснения битмапов (D156: давно не рисованные отдаются первыми; ещё не рисованный ушёл бы сразу)
+  const warmSet = new Set();
+  function warm(code) {
+    if (!has(code)) return;
+    const d = data(code);
+    if (d) d.lastDraw = Math.max(d.lastDraw || 0, ++drawClock); else if (D[code] === 'loading') warmSet.add(code);
+  }
 
   // экземпляр на бойца: owner — объект вида отряда/врага, idx — номер бойца
   function fig(owner, idx, code) {
@@ -11505,6 +11574,12 @@ WM.SPINE_LIST = {"A1_back": {"rx": 85.2, "ry": 318.0, "cls": "bow", "front": fal
   // переводится в пиксели холста (f.capPt) по той же матрице, что и фигура
   const BOW = new WeakMap();
   let bowC = null;
+  // v3.10 battle-perf (BPERF.bowBox, ?bowbox=0 — как было): пиксели читаются только в рамке частей кадра (sk.getBounds
+  // + 4 px), а не всё поле 512×512 — снаружи рамки прозрачно, ответ тот же; на первом бою точка считается на каждый новый
+  // кадр лучника и мага (getImageData 1 МБ и три прохода по 262 тыс. точек — заметный кусок рывков первого боя)
+  const BPc = () => { const B = WM.CONFIG && WM.CONFIG.BPERF; return B && B.on ? B : null; };
+  let bwOff = null, bwSize = null;
+  const bwTmp = [0, 0];
   function bowOf(f, sk) {
     const slot = sk.findSlot('fig'), att = slot && slot.appliedPose.attachment;
     if (!att) return null;
@@ -11515,18 +11590,31 @@ WM.SPINE_LIST = {"A1_back": {"rx": 85.2, "ry": 318.0, "cls": "bow", "front": fal
     const g = bowC.getContext('2d', { willReadFrequently: true });
     const x0 = sk.x, y0 = sk.y, sx = sk.scaleX, sy = sk.scaleY;
     sk.x = ox; sk.y = oy; sk.scaleX = 1; sk.scaleY = -1; sk.updateWorldTransform(spine.Physics.update);
+    let X0 = 0, Y0 = 0, X1 = S, Y1 = S;   // рамка чтения (BPERF.bowBox) — по частям в этой позе
+    { const B = BPc();
+      if (B && B.bowBox) {
+        if (!bwOff) { bwOff = new spine.Vector2(); bwSize = new spine.Vector2(); }
+        try {
+          sk.getBounds(bwOff, bwSize, bwTmp);
+          if (bwSize.x > 0 && bwSize.y > 0 && isFinite(bwOff.x + bwOff.y + bwSize.x + bwSize.y)) {
+            X0 = Math.max(0, Math.floor(bwOff.x) - 4); Y0 = Math.max(0, Math.floor(bwOff.y) - 4);
+            X1 = Math.min(S, Math.ceil(bwOff.x + bwSize.x) + 4); Y1 = Math.min(S, Math.ceil(bwOff.y + bwSize.y) + 4);
+            if (X1 <= X0 || Y1 <= Y0) { X0 = 0; Y0 = 0; X1 = S; Y1 = S; }
+          }
+        } catch (e) { X0 = 0; Y0 = 0; X1 = S; Y1 = S; }
+      } }
     g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.clearRect(0, 0, S, S);
     try { paint(g, sk); } catch (e) { r = null; }
     sk.x = x0; sk.y = y0; sk.scaleX = sx; sk.scaleY = sy; sk.updateWorldTransform(spine.Physics.update);
     if (r === null) { BOW.set(att, null); return null; }
-    const d = g.getImageData(0, 0, S, S).data, on = (x, y) => d[(y * S + x) * 4 + 3] > 128;
+    const W = X1 - X0, d = g.getImageData(X0, Y0, W, Y1 - Y0).data, on = (x, y) => d[((y - Y0) * W + x - X0) * 4 + 3] > 128;
     let y0r = -1, y1r = -1;
-    for (let y = 0; y < S && y0r < 0; y++) for (let x = 0; x < S; x++) if (on(x, y)) { y0r = y; break; }
-    for (let y = S - 1; y >= 0 && y1r < 0; y--) for (let x = 0; x < S; x++) if (on(x, y)) { y1r = y; break; }
+    for (let y = Y0; y < Y1 && y0r < 0; y++) for (let x = X0; x < X1; x++) if (on(x, y)) { y0r = y; break; }
+    for (let y = Y1 - 1; y >= Y0 && y1r < 0; y--) for (let x = X0; x < X1; x++) if (on(x, y)) { y1r = y; break; }
     if (y0r < 0) { BOW.set(att, null); return null; }
     const vh = y1r - y0r;
     let sxm = 0, n = 0;
-    for (let y = y0r; y <= y0r + vh * 0.06; y++) for (let x = 0; x < S; x++) if (on(x, y)) { sxm += x; n++; }
+    for (let y = y0r; y <= y0r + vh * 0.06; y++) for (let x = X0; x < X1; x++) if (on(x, y)) { sxm += x; n++; }
     r = n ? { x: sxm / n - ox, y: y0r + vh * 0.05 - oy } : null;   // ед. скелета от корня, y вниз
     BOW.set(att, r);
     return r;
@@ -11658,7 +11746,9 @@ WM.SPINE_LIST = {"A1_back": {"rx": 85.2, "ry": 318.0, "cls": "bow", "front": fal
   // штаб, ревью 10.12: сразу — только враги (front); 112 атласов героев (~0,5 ГБ разжатых) телефону не по силам,
   // герои грузятся при первом показе (data() → load())
   if (on) setTimeout(() => { for (const k in LIST) if (LIST[k].frames && LIST[k].front) load(k); }, 0);
-  WM.spf = { on, smooth, has, fig, step, draw, glDraw, data, hitTime, atkLen, corpse, corpseAt };
+  // blobLoader — v3.10 battle-perf (BPERF.packBm): тот же путь атласов для AssetManager разворотов (rear.js) и покадровых атак
+  // (fbf.js); без PERF.bitmap загрузчик штатный
+  WM.spf = { on, smooth, has, fig, step, draw, glDraw, data, warm, hitTime, atkLen, corpse, corpseAt, blobLoader, bowOf };   // bowOf — для сверки (tools/battle_perf.js BP.exact)
 })();
 
 ;
@@ -11684,7 +11774,12 @@ WM.SPINE_LIST = {"A1_back": {"rx": 85.2, "ry": 318.0, "cls": "bow", "front": fal
 
   function load(code) {
     P[code] = 'loading';
-    am = am || new spine.AssetManager(BASE);
+    if (!am) {
+      am = new spine.AssetManager(BASE);
+      // v3.10 battle-perf (BPERF.packBm, ?packbm=0): с PERF.bitmap атласы рисунков — ImageBitmap в фоне (spinefig.blobLoader)
+      const B = WM.CONFIG && WM.CONFIG.BPERF;
+      if (B && B.on && B.packBm && WM.spf && WM.spf.blobLoader) WM.spf.blobLoader(am);
+    }
     const j = code + '/' + code + '.json', a = code + '/' + code + '.atlas';
     let n = 0, dead = false;
     const fail = (what, err) => {
@@ -11919,6 +12014,8 @@ function backPose(f,timing){
 }
 function installRear(WM,root,observer){
  const states=new WeakMap(),packs={},am=new spine.AssetManager(root)
+ // v3.10 battle-perf (BPERF.packBm, ?packbm=0): с PERF.bitmap атласы спин — ImageBitmap в фоне (spinefig.blobLoader), не в кадре
+ {const B=WM.CONFIG&&WM.CONFIG.BPERF;if(B&&B.on&&B.packBm&&WM.spf&&WM.spf.blobLoader)WM.spf.blobLoader(am)}
  const codes='thief goblin barrel runner bomber ataman bochishcha king'.split(' ')
  function load(c,k=0){
   let j=c+'/'+c+'.json',a=c+'/'+c+'.atlas',n=0,dead=false
@@ -13678,6 +13775,42 @@ void main() { vec4 c = tx(); c.rgb = mix(c.rgb, vC.rgb * c.a, vC.a); c.rgb = mix
     if (WM.feel2) WM.feel2.clear();
   }
 
+  // ---------- v3.10 battle-perf: прогрев боя на подготовке (BPERF.prewarm, ?bwarm=0 — как было) ----------
+  // Было: данные и атласы Spine отряда грузились при первом показе бойца в бою (spf.fig → load), покадровые атаки — в reset
+  // боя: в первые секунды боя шли загрузка, разбор JSON и (без ?bitmap=1 — в кадре) раскодировка атласов. Теперь на
+  // подготовке раз в 0,5 с — те же коды, что возьмёт бой: облик отряда (backOf(sprOfBlock)), его рядовые (soldierOf), башни
+  // (uid + '_back', как в reset) и их покадровые атаки (fbf.warm). Код грузится один раз; рисунок и бой — те же.
+  // И рост по видимому силуэту (VI().visFrac — кэш на страницу; первый кадр боя считал его для 10–15 кодов разом): облики
+  // отрядов, эталон роста (FIG.squadVis, I1 одиночек), все враги — по одному коду раз в 0,25 с, число то же.
+  // Атласы заранее — только с фоновой раскодировкой (PERF.bitmap, D156): без неё атлас всё равно раскодируется в кадре при
+  // первом рисунке, и прогретые атласы раскодировались бы все в первом кадре боя разом (замер: худший кадр 1,4–1,6 с против
+  // 0,85–1,0 с без прогрева — там они догружаются вразнобой)
+  let pwT = 0, pwV = 0;
+  const pwVis = new Set(), pwQ = [];
+  function prewarm(s, dt) {
+    const B = C().BPERF;
+    if (!B || !B.on || !B.prewarm || !s || !s.cells) return;
+    try {   // прогрев не должен ронять кадр подготовки
+      if (pwQ.length && (pwV -= dt) <= 0) { pwV = 0.25; const id = pwQ.shift(); if (VI().visFrac(id) != null) pwVis.add(id); }
+      if ((pwT -= dt) > 0) return;
+      pwT = 0.5;
+      const codes = [], vis = [], G = WM.game, SV = C().FIG.squadVis || {};
+      G.eachObj(s, (o) => {
+        if (!o || o.kind === 'hq' || !o.uid) return;
+        if (G.isSquad(o.kind)) {
+          const spr = backOf(sprOfBlock(o)), so = R().soldierOf(spr);
+          codes.push(spr); if (so) codes.push(so);
+          vis.push(spr); if (SV[o.kind]) vis.push(backOf(SV[o.kind].ref));
+        } else codes.push(o.uid + '_back');
+      });
+      vis.push(backOf(VI().idOf('I1', 'inf', 1, 'I1')));
+      for (const t in C().ENEMIES) vis.push(foeSpr(t));
+      for (const id of vis) if (id && !pwVis.has(id) && !pwQ.includes(id)) pwQ.push(id);
+      const BMon = C().PERF && C().PERF.bitmap && typeof createImageBitmap === 'function';
+      if (BMon && WM.spf && WM.spf.on) { for (const c of codes) WM.spf.warm(c); if (WM.fbf) WM.fbf.warm(codes); }
+    } catch (e) { pwT = 5; pwQ.length = 0; console.warn('prewarm', e); }
+  }
+
   // ---------- v2.3: враги выбегают из-за верхнего края экрана (заказчик) ----------
   // Ядро боя не меняется (исходы те же). Каждый враг каждого эшелона в миг появления рисуется выше своего места в бою на
   // R клеток — так, что он целиком за верхним краем экрана при любой раскладке (R считается от высоты над ареной в этом
@@ -15294,7 +15427,7 @@ void main() { vec4 c = tx(); c.rgb = mix(c.rgb, vC.rgb * c.a, vC.a); c.rgb = mix
     if (V.shEnd) V.shEnd();
     q.length = 0;
   }
-  WM.battleview = { S, drawLate, drawAir, reset, onEvents, draw, tick, blockLayout, hitFx, deathFx, projectile, entryOf, entryOff, foeAt, foeF, castleTap, castleHud, soloHOf: (k, a) => soloH(k, a, C().FIG, VI()) };   // soloHOf — замер масштаба (п.2)
+  WM.battleview = { S, drawLate, drawAir, reset, prewarm, onEvents, draw, tick, blockLayout, hitFx, deathFx, projectile, entryOf, entryOff, foeAt, foeF, castleTap, castleHud, soloHOf: (k, a) => soloH(k, a, C().FIG, VI()) };   // soloHOf — замер масштаба (п.2)
 })();
 
 ;
@@ -16248,15 +16381,29 @@ window.installJuice = function installJuice(W) {
   }
 
   // ---------- сила армии ----------
+  // v3.10 (prep-perf, PREPPERF.power): число силы — в страницу только когда меняется (было: каждый кадр, браузер каждый кадр
+  // пересчитывал стили, раскладку и слой страницы — на подготовке это была половина кадра); сила — заново, когда меняется
+  // поле (ключ — состав армии game.buildOf), и не реже раза в 0,5 с. Числа те же; ?ppower=0 — как было
+  const PPF = (k) => { const P = C().PREPPERF; return !!(P && P.on && P[k]); };
+  let powTxt = null, powKey = '', powVal = 0, powT = 0;
+  function powerOf(s) {
+    const t = performance.now(), key = JSON.stringify(G().buildOf(s)) + '|' + C().POWER.SCALE;
+    if (key !== powKey || t - powT > 500) { powKey = key; powT = t; powVal = G().armyPower(s); }
+    return powVal;
+  }
   function power(s, dt) {
-    targetPower = G().armyPower(s);
+    const pp = PPF('power');
+    targetPower = pp ? powerOf(s) : G().armyPower(s);
     if (Math.abs(shownPower - targetPower) < 0.5) shownPower = targetPower;
     else shownPower += (targetPower - shownPower) * Math.min(1, dt * 7);
-    $('powerNum').textContent = fmt(shownPower);
+    const tx = fmt(shownPower);
+    if (!pp || tx !== powTxt) { powTxt = tx; $('powerNum').textContent = tx; }
   }
-  function setPowerNow(v) { shownPower = targetPower = v; $('powerNum').textContent = fmt(v); }
+  function setPowerNow(v) { shownPower = targetPower = v; powKey = ''; powTxt = fmt(v); $('powerNum').textContent = powTxt; }
   // later — v3.8 KMERGE (перестановка Казармы): прирост придёт в начале следующей подготовки — бледно, со значком часов
+  let ghostKey = null;   // v3.10 (prep-perf, PREPPERF.drag): «±N» пишется только когда меняется (перенос зовёт на каждое движение)
   function powerGhost(delta, later) {
+    if (PPF('drag')) { const k = (delta || 0) + '|' + !!later; if (k === ghostKey) return; ghostKey = k; } else ghostKey = null;
     const g = $('powerGhost');
     if (!delta || Math.abs(delta) < 0.5) { g.textContent = ''; return; }
     const t = (delta > 0 ? '+' : '−') + fmt(Math.abs(delta));
@@ -16280,7 +16427,9 @@ window.installJuice = function installJuice(W) {
     const cost = G().moveCost(s);
     el.innerHTML = `${IC('move')} ${cost ? cost + ' <span class="coin sm"></span>' : '0'}`;
   }
+  let trashKey = '';   // v3.10 (prep-perf, PREPPERF.drag): корзина пишется только когда меняется (перенос зовёт на каждое движение)
   function trash(state, price, lost, over) {
+    if (PPF('drag')) { const k = state + '|' + price + '|' + lost + '|' + !!over; if (k === trashKey) return; trashKey = k; } else trashKey = '';
     const el = $('trash'), tag = $('trashTag');
     el.className = state === 'live' ? (over ? 'live over' : 'live') : state === 'dim' ? 'dim' : '';
     if (state === 'live') {
@@ -17619,8 +17768,20 @@ window.installJuice = function installJuice(W) {
     return c.inside ? c : null;
   }
 
-  function overTrash(x, y) {
-    const r = WM.ui.trashRect();
+  // v3.10 (prep-perf, PREPPERF.drag): место корзины — раз за перенос (d.tr), а не на каждое движение пальца: чтение
+  // getBoundingClientRect сразу после записи в страницу (корзина, «±N») заставляло браузер пересчитать раскладку на каждое
+  // движение (~4 мс кадра на телефоне). Корзина под пальцем увеличена (#trash.over — scale 1,15 от центра) — её рамка так же
+  // ×1,15, как у прежнего чтения после анимации. Прогноз силы и вид мерджа — раз на клетку под пальцем. ?pdrag=0 — как было
+  const PPD = () => { const P = WM.CONFIG.PREPPERF; return !!(P && P.on && P.drag); };
+  let rectV = 0;
+  addEventListener('resize', () => { rectV++; });
+  function overTrash(x, y, d) {
+    let r;
+    if (d && PPD()) {
+      if (!d.tr || d.trV !== rectV) { const q = WM.ui.trashRect(); d.tr = { left: q.left, right: q.right, top: q.top, bottom: q.bottom }; d.trV = rectV; }
+      r = d.tr;
+      if (d.trash) { const kx = (r.right - r.left) * 0.075, ky = (r.bottom - r.top) * 0.075; r = { left: r.left - kx, right: r.right + kx, top: r.top - ky, bottom: r.bottom + ky }; }
+    } else r = WM.ui.trashRect();
     return x >= r.left - 10 && x <= r.right + 10 && y >= r.top - 14 && y <= r.bottom + 10;
   }
 
@@ -17639,9 +17800,13 @@ window.installJuice = function installJuice(W) {
       if (!d.moved && Math.hypot(d.x - d.x0, d.y - d.y0) > TAP_PX) { d.moved = true; el.classList.add('dragging'); WM.ui.dragCard.show(s, card, false); }   // v3.5: карточка переноса
       if (!d.moved) return;
       const h = cellAt(d.x, d.y - 18);
-      const k = h ? G().dropKind(s, card, h.r, h.c) : null;
+      let k;
+      if (PPD()) {   // v3.10 (prep-perf): вид и прогноз — раз на клетку под пальцем
+        const key = h ? h.r + ',' + h.c : '';
+        if (d.ck !== key) { d.ck = key; d.cKind = h ? G().dropKind(s, card, h.r, h.c) : null; d.cPrev = d.cKind ? G().previewCard(s, curIdx(), h.r, h.c) : null; }
+        k = d.cKind; d.preview = d.cPrev;
+      } else { k = h ? G().dropKind(s, card, h.r, h.c) : null; d.preview = k ? G().previewCard(s, curIdx(), h.r, h.c) : null; }
       d.hover = k ? h : (h && card.kind === 'expand' ? null : h);
-      d.preview = k ? G().previewCard(s, curIdx(), h.r, h.c) : null;
       WM.ui.powerGhost(d.preview ? d.preview.delta : 0);
       WM.ui.dragCard.hover(k);
       WM.ui.dragCard.follow(d.y);
@@ -17689,18 +17854,22 @@ window.installJuice = function installJuice(W) {
       d.x = ev.clientX; d.y = ev.clientY;
       if (!d.moved && Math.hypot(d.x - d.x0, d.y - d.y0) > TAP_PX && movable) { d.moved = true; V().drag = d; WM.ui.dragCard.show(s, o, true); }   // v3.5: карточка переноса
       if (!d.moved) return;
-      d.trash = overTrash(d.x, d.y);
+      d.trash = overTrash(d.x, d.y, d);
       const lost = G().isSquad(o.kind) ? (o.recruits || 0) : 0;
       WM.ui.trash('live', G().sellPrice(o), lost, d.trash);
       const t = d.trash ? null : cellAt(d.x, d.y - 18);
       d.hover = t;
-      d.preview = t ? G().previewMove(s, d.r, d.c, t.r, t.c) : null;
-      const mk = t ? G().moveKind(s, d.r, d.c, t.r, t.c) : null;
+      let mk;
+      if (PPD()) {   // v3.10 (prep-perf): вид и прогноз — раз на клетку под пальцем
+        const key = t ? t.r + ',' + t.c : '';
+        if (d.ck !== key) { d.ck = key; d.cPrev = t ? G().previewMove(s, d.r, d.c, t.r, t.c) : null; d.cKind = t ? G().moveKind(s, d.r, d.c, t.r, t.c) : null; }
+        d.preview = d.cPrev; mk = d.cKind;
+      } else { d.preview = t ? G().previewMove(s, d.r, d.c, t.r, t.c) : null; mk = t ? G().moveKind(s, d.r, d.c, t.r, t.c) : null; }
       WM.ui.dragCard.hover(mk);
       WM.ui.dragCard.follow(d.y);
       if (d.trash) {
-        const tmp = G().clone(s); tmp.cells[d.r][d.c].obj = null;
-        WM.ui.powerGhost(G().armyPower(tmp) - G().armyPower(s));
+        if (d.sellG == null || !PPD()) { const tmp = G().clone(s); tmp.cells[d.r][d.c].obj = null; d.sellG = G().armyPower(tmp) - G().armyPower(s); }
+        WM.ui.powerGhost(d.sellG);
       } else if ((mk === 'move' || mk === 'swap') && (G().moveLater ? G().moveLater(o) : o.kind === 'barracks' && G().kMoveMode && G().kMoveMode() === 'next')) {
         // v3.8 KMERGE: Казарму переставляют — сила изменится в начале следующей подготовки: «±N» с часами (кэш по клетке);
         // v3.9 FORGE: так же Кузница (game.moveLater) — прогноз считает и начисления Кузниц (nextPrepPower)
@@ -18029,6 +18198,41 @@ window.installJuice = function installJuice(W) {
     for (const key of M.keys()) { const [r, c] = key.split(',').map(Number), Rc = WM.layout.cellRect(L, r, c); dots(ctx, x0, y0, Rc.cx, Rc.y + Rc.h * 0.45); }
   }
 
+  // v3.10 (prep-perf, PREPPERF.glow — вариант; заказчик 15.12: «оставь подсветку как есть» — выключен, ?pglow=1 — посмотреть): свечение пары
+  // дешевле. Было: объект рисуется ещё два раза с тенью холста, и основная отрисовка — тоже с тенью; тень (размытие) считается
+  // для каждой части отдельно — фигурки, их тени, подставка, ореол (~45 размытий на отряд за кадр). Вариант: объект рисуется
+  // один раз в буфер, буфер ставится три раза с теми же тремя тенями (3 размытия на отряд), сам объект поверх — без тени.
+  // Отличие вида (лист shots/v310/prep_perf/glow_sheet.jpg): ореол — вокруг силуэта всего отряда, а не сумма ореолов частей;
+  // золото больше не ложится на самих бойцов (они чётче), свечение спокойнее
+  const PGLOW = () => { const P = WM.CONFIG.PREPPERF; return !!(P && P.on && P.glow); };
+  let gbuf = null;
+  function glowBuf(ctx, o, Rc, k, p) {
+    if (!PGLOW()) return false;
+    const m = ctx.getTransform();
+    if (Math.abs(m.b) > 1e-6 || Math.abs(m.c) > 1e-6 || !(m.a > 0) || !(m.d > 0)) return false;
+    const X0 = Rc.x - Rc.w * 0.6, X1 = Rc.x + Rc.w * 1.6, Y0 = Rc.y - Rc.h * 0.8, Y1 = Rc.y + Rc.h * 1.3;   // фигурки, ореол — с запасом
+    const x0 = Math.floor(m.a * X0 + m.e), y0 = Math.floor(m.d * Y0 + m.f), bw = Math.ceil(m.a * X1 + m.e) - x0, bh = Math.ceil(m.d * Y1 + m.f) - y0;
+    if (!(bw > 0 && bh > 0) || bw * bh > 4e6) return false;
+    if (!gbuf) gbuf = document.createElement('canvas');
+    if (gbuf.width < bw || gbuf.height < bh) { gbuf.width = Math.max(gbuf.width, bw); gbuf.height = Math.max(gbuf.height, bh); }
+    const g = gbuf.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, bw, bh);
+    g.setTransform(m.a, 0, 0, m.d, m.e - x0, m.f - y0); g.globalAlpha = 1;
+    glowing = true;
+    try { R().drawObj(g, o, Rc, { badges: [] }); } finally { glowing = false; }
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // штампов каждой тени (glowN): у прежнего способа ореолы частей складываются — один штамп силуэта бледнее; подобрано по листу
+    const NN = (WM.CONFIG.PREPPERF.glowN || [1, 1, 1]);
+    [['rgba(255,190,20,.8)', (14 + 7 * p) * k], ['rgba(255,250,210,.85)', (4 + 2 * p) * k], ['rgba(255,226,60,.85)', (7 + 3 * p) * k]].forEach(([col, blur], i) => {
+      ctx.shadowColor = col; ctx.shadowBlur = blur;
+      for (let j = 0; j < (NN[i] || 1); j++) ctx.drawImage(gbuf, 0, 0, bw, bh, x0, y0, bw, bh);
+    });
+    ctx.restore();
+    ctx.shadowColor = 'rgba(0,0,0,0)'; ctx.shadowBlur = 0;   // сам объект (render.field → drawObj) — без тени
+    return true;
+  }
+
   // ---------- точка входа 1: объект поля перед drawObj (render.field) ----------
   // a, d: «не пара» при переносе (drag.dim) и при зажатии — серым и прозрачнее; b: цветной круг уровня под ногами
   MU.obj = function (ctx, o, r, c, drag, Rc) {
@@ -18055,12 +18259,14 @@ window.installJuice = function installJuice(W) {
         g.addColorStop(0, `rgba(255,255,235,${0.52 + 0.14 * p})`); g.addColorStop(0.45, `rgba(255,214,60,${0.3 + 0.14 * p})`); g.addColorStop(1, 'rgba(255,190,40,0)');
         ctx.save(); ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(gx, gy, gr, gr * 0.92, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
         ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0;
-        glowing = true;
-        try {
-          ctx.shadowColor = 'rgba(255,190,20,.8)'; ctx.shadowBlur = (14 + 7 * p) * k; R().drawObj(ctx, o, Rc, { badges: [] });   // широкий золотой ореол
-          ctx.shadowColor = 'rgba(255,250,210,.85)'; ctx.shadowBlur = (4 + 2 * p) * k; R().drawObj(ctx, o, Rc, { badges: [] });   // светлая кайма
-        } finally { glowing = false; }
-        ctx.shadowColor = 'rgba(255,226,60,.85)'; ctx.shadowBlur = (7 + 3 * p) * k;
+        if (!glowBuf(ctx, o, Rc, k, p)) {   // v3.10 prep-perf: вариант ?pglow=1 — свечение из буфера (вид чуть другой)
+          glowing = true;
+          try {
+            ctx.shadowColor = 'rgba(255,190,20,.8)'; ctx.shadowBlur = (14 + 7 * p) * k; R().drawObj(ctx, o, Rc, { badges: [] });   // широкий золотой ореол
+            ctx.shadowColor = 'rgba(255,250,210,.85)'; ctx.shadowBlur = (4 + 2 * p) * k; R().drawObj(ctx, o, Rc, { badges: [] });   // светлая кайма
+          } finally { glowing = false; }
+          ctx.shadowColor = 'rgba(255,226,60,.85)'; ctx.shadowBlur = (7 + 3 * p) * k;
+        }
       }
     }
     if (has('b')) {
@@ -28998,6 +29204,7 @@ WM.META_ISL = {"island_c1": [0.5, 0.64], "island_c2": [0.5, 0.64], "island_c3": 
     if (M.flow === 'fight' && M.battle && dt > 0 && (M.btT = (M.btT || 0) + dt) >= 0.1) { M.btT = 0; metaOn('battleTick'); }
     if (M.flow === 'end' && M.battle && M.flowT > 1.0 + (M.battle.endHold || 0)) finishBattle();   // v3.6: «Чудом» — после слоу-мо
     if (M.flow === 'outro' && M.flowT > 0.5) { M.flow = null; M.battle = null; UI().phase('prep'); metaOn('prep'); }
+    if (M.mode === 'prep' && !M.flow && WM.battleview.prewarm) WM.battleview.prewarm(s, dt);   // v3.10 battle-perf: атласы и данные Spine боя — на подготовке (BPERF.prewarm)
 
     drainGameEvents();
     if (s.phase === 'spec' && !UI().isModal()) openSpec();
