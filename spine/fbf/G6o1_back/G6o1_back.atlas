@@ -1,0 +1,17 @@
+G6o1_back.webp
+size:1952,719
+filter:Linear,Linear
+prep
+bounds:691,2,315,334
+rest
+bounds:1008,2,311,334
+wind
+bounds:1321,2,317,334
+hit
+bounds:2,2,349,381
+follow
+bounds:353,2,336,361
+low
+bounds:1640,2,310,334
+idle
+bounds:2,385,349,332

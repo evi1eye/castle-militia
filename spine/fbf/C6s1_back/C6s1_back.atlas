@@ -1,0 +1,17 @@
+C6s1_back.webp
+size:2010,677
+filter:Linear,Linear
+prep
+bounds:431,376,416,294
+wind
+bounds:2,2,362,372
+arc
+bounds:366,2,431,334
+hit
+bounds:799,2,469,330
+follow
+bounds:2,376,427,299
+rest
+bounds:1633,2,375,314
+idle
+bounds:1270,2,361,315

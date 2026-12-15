@@ -1,0 +1,20 @@
+{
+ "version": 1,
+ "source": "art/attacks_frame_by_frame/ready/index.json",
+ "codes": [
+  "G3r_back",
+  "A6s3_back",
+  "C5s1_back",
+  "C6s1_back",
+  "D5r1_back",
+  "D6r1_back",
+  "G4r_back",
+  "G5r1_back",
+  "G6o1_back",
+  "G6r2_back",
+  "I4b_back",
+  "I5b1_back",
+  "I6b1_back",
+  "I6b2_back"
+ ]
+}

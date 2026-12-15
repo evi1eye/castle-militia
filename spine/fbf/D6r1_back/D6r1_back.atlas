@@ -1,0 +1,17 @@
+D6r1_back.webp
+size:1678,347
+filter:Linear,Linear
+prep
+bounds:258,2,231,316
+wind
+bounds:491,2,235,316
+arc
+bounds:728,2,234,315
+hit
+bounds:2,2,254,343
+follow
+bounds:964,2,236,314
+rest
+bounds:1202,2,234,314
+idle
+bounds:1438,2,238,314
