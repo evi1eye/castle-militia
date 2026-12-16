@@ -2278,7 +2278,7 @@ WM.VISUAL_DATA = {"scene": {"schemaVersion": 1, "kind": "wm-scene", "bg": {"mode
 // Ползунки в читах меняют значения поверх этого файла (хранятся в браузере), «Скопировать значения» отдаёт JSON.
 window.WM = window.WM || {};
 WM.CONFIG = {
-  VERSION: 'v3.10-rc4',   // 15.12 обновление сайта по слову заказчика (заголовок страницы Castle Militia, D256); v3.10-rc3 — 15.12 сайт (плавность расстановки и боя, D253–D255); v3.10-rc2 — 15.12 сайт (демо-бой из настроек сразу, D252); v3.10-rc1 — 15.12 сборка Netlify по слову заказчика («на этом версию считаем завершённой»; v3.10: графика Codex, zsort, движение F, рефреш, начало до Казармы, демо-бой, окно выбора ветки); 14.12 — v3.9-rc1, сборка Netlify по слову заказчика (v3.9: Кузница, отряд 10, переход d, подгонка); 11.12 — v3.8-rc1; коротко — видна в паузе; что в версии — README.md
+  VERSION: 'v3.10-rc5',   // 16.12 обновление сайта по слову заказчика (правка Кота CATFIX, D257–D260); v3.10-rc4 — 15.12 сайт (заголовок страницы Castle Militia, D256); v3.10-rc3 — 15.12 сайт (плавность расстановки и боя, D253–D255); v3.10-rc2 — 15.12 сайт (демо-бой из настроек сразу, D252); v3.10-rc1 — 15.12 сборка Netlify по слову заказчика («на этом версию считаем завершённой»; v3.10: графика Codex, zsort, движение F, рефреш, начало до Казармы, демо-бой, окно выбора ветки); 14.12 — v3.9-rc1, сборка Netlify по слову заказчика (v3.9: Кузница, отряд 10, переход d, подгонка); 11.12 — v3.8-rc1; коротко — видна в паузе; что в версии — README.md
 
   // ---------- режимы (читы) ----------
   PROFILE: 'barracks',      // численность: 'barracks' — «Только Казарма» (по умолчанию), 'level' — «Рост от уровня»
@@ -3319,6 +3319,35 @@ WM.CONFIG.BPERF = { on: true, prewarm: true, packBm: true, bowBox: true, visBox:
   if (/^(0|off)$/.test(q.get('bperf') || '')) B.on = false;
   for (const [k, f] of [['prewarm', 'bwarm'], ['packBm', 'packbm'], ['bowBox', 'bowbox'], ['visBox', 'visbox']]) { const v = q.get(f); if (v != null) B[k] = !/^(0|off)$/.test(v); } }
 
+// ---------- v3.10 (balance-1-4, 16.12): Кот — Казарма и «уход из окружения» ----------
+// Заказчик 16.12: «1-4 не могу пройти, у меня кот ветеран. походу коты слабее юнитов обычных» — разбор и замеры:
+// docs/handoff/sessions/balance-1-4.md. Причина: Казарма даёт отряду бойца (⚔ и 🛡), а Коту — жизнь (только 🛡); прыжок Кота
+// к цели уводит его из строя в толпу. Выбор заказчика: «давай B и передизайним абилку кота просто, пусть он выходит из боя
+// (из окружения) наоборот и типа ведёт агро за собой».
+//   life — каждая жизнь Кота от Казармы («♥ N») — ещё +rate к темпу атаки и +hp к 🛡 (atk — к ⚔): формула силы и бой
+//          (power.js squadStats). Темп, а не ⚔: удар сильного Кота и так больше здоровья гоблина — прибавка ⚔ уходила
+//          в «перебор», и мердж двух Котов с 8 жизнями давал минус (тест power: 24 пары); с темпом — всегда плюс, и Кот с
+//          8 жизнями по силе ≈ отряд ур. 4 с полной Казармой. ?catlife=0 — жизнь только 🛡, как было; ?catlife=0.2 — своя
+//          доля (темп и 🛡)
+//   kite — прыжок Кота (у кого есть mech.leap — с ур. 2) не к цели в толпу, а наружу: когда его бьют foes врагов и больше или
+//          здоровье жизни ниже hpFrac, Кот прыгает на dist кл. туда, где врагов меньше (не ближе к штабу, чем его место в
+//          строю), и hold с стоит. Бившие его идут за ним (их места — у Кота); tauntS с после прыжка он сам зовёт к себе
+//          ждущих в tauntR кл. (как провокация Стражей). Перезарядка — cd с. ?catkite=0 — прыжок к цели, как было
+//          aimR — Кот «бьёт сильнейшего» (Бретёр, Дуэлянт) выбирает его только в aimR кл. (null — как было, 3 + прыжок);
+//          maxLeap — у кого прыжок длиннее (Сорвиголова и Тень: через весь строй к самому сильному — это их рисунок), прыжок
+//          к цели, как было; tauntS 0 — зов ждущих выключен (Кот стягивал на себя толпу и гиб: Шпажист-ветеран в 1-4 31 → 35 %)
+//   lvMul — поправка силы волн уровня под флагом (как START.lvMul, PATHV.lvMul): без неё 1-3 (там появляется Кот) легче
+//          цели на 8–9 п.п., 2-4 — на краю. Бот новичка без замка, 192 зерна, выкл → вкл: путь 108,9 → 104,3 мин, 1-4
+//          72,9 → 76,6 %, вне цели 2 → 2 (1-2 — как без правки, 3-2 — край), D260
+//   ?catfix=0 — всё выключено: Кот как в v3.10-rc4 бит в бит (и поправки уровней нет)
+WM.CONFIG.CATFIX = { on: true, life: { atk: 0, rate: 0.15, hp: 0.15 }, kite: { on: true, foes: 3, hpFrac: 0.35, dist: 2, cd: 3, hold: 0.5, tauntR: 2.5, tauntS: 0, aimR: null, maxLeap: 3 },
+  lvMul: { c1l3: 1.08, c2l4: 1.03 } };
+{ const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams(''), F = WM.CONFIG.CATFIX;
+  if (/^(0|off)$/.test(q.get('catfix') || '')) F.on = false;
+  const cl = q.get('catlife');
+  if (cl != null) { if (/^(0|off)$/.test(cl)) F.life = null; else if (+cl > 0) F.life = { atk: 0, rate: +cl, hp: +cl }; }
+  if (/^(0|off)$/.test(q.get('catkite') || '')) F.kite = null; }
+
 ;
 
 // ---- js/view/perf.js ----
@@ -3929,6 +3958,10 @@ WM.SPRITES_DEMO = {"ataman": {"ax": 0.4234, "ay": 0.9997, "vsThief": 2.2, "base"
     return army + adj;
   }
 
+  // v3.10 CATFIX.life (balance-1-4, 16.12): жизнь Кота от Казармы — ещё +rate к темпу атаки и +hp к 🛡 (atk — к ⚔; по
+  // умолчанию 0: ⚔ сильного Кота упирается в здоровье врага, и мердж Котов давал минус); ?catlife=0, ?catfix=0 — только 🛡,
+  // как было. И «Сила армии», и бой (sim берёт статы отсюда)
+  const catLife = () => { const F = C().CATFIX; return F && F.on && F.life ? F.life : null; };
   // статы одного бойца: { a, h (одна жизнь, с HP_MUL), k, gt, ignoreArmor, hit, mech, u, rate, crit, lives }
   // hpBonus — лечение и ауры здоровья (hpBonusOf)
   function squadStats(sq, aura, hpBonus) {
@@ -3951,8 +3984,9 @@ WM.SPRITES_DEMO = {"ataman": {"ax": 0.4234, "ay": 0.9997, "vsThief": 2.2, "base"
     a *= z; h *= z * (1 + (hpBonus || 0));
     const num = typeof u.targets === 'number';
     const lives = R.type === 'lives' ? Math.min(R.max, rec) : 0;                     // «девять жизней» Кота
+    { const L = catLife(); if (L && lives) { a *= 1 + (L.atk || 0) * lives; h *= 1 + (L.hp || 0) * lives; } }   // v3.10 CATFIX.life: жизнь — ещё 🛡 (⚔ — при atk; темп — ниже)
     const loaders = R.type === 'loaders' ? Math.min(R.max, rec) : 0;                 // заряжающие Снайперши
-    const rate = (u.rate || 1) * (1 + (R.rate || 0) * loaders);
+    const rate = (u.rate || 1) * (1 + (R.rate || 0) * loaders) * (lives && catLife() ? 1 + (catLife().rate || 0) * lives : 1);   // v3.10 CATFIX.life.rate
     return { a, h: h * P().HP_MUL, k: num ? u.targets : 1, gt: num ? null : u.targets, ignoreArmor: !!u.pierce, hit: u.hit, mech: u.mech || {}, u, rate, crit: u.crit || null, lives, loaders };
   }
 
@@ -5328,8 +5362,14 @@ WM.SPRITES_DEMO = {"ataman": {"ax": 0.4234, "ay": 0.9997, "vsThief": 2.2, "base"
   function strOf(s, wave) {
     const L = s && s.lv;
     if (!L) return 1;
-    if (Array.isArray(L.str) && L.str.length) { const v = L.str[Math.min(wave, L.str.length) - 1]; return (v > 0 ? v : 1) * adaptMul(s, wave) * hardfitMul(s, wave) * pathMul(L); }
-    return (L.hpMul > 0 ? L.hpMul : 1) * adaptMul(s, wave) * hardfitMul(s, wave) * pathMul(L);
+    if (Array.isArray(L.str) && L.str.length) { const v = L.str[Math.min(wave, L.str.length) - 1]; return (v > 0 ? v : 1) * adaptMul(s, wave) * hardfitMul(s, wave) * pathMul(L) * catMul(L); }
+    return (L.hpMul > 0 ? L.hpMul : 1) * adaptMul(s, wave) * hardfitMul(s, wave) * pathMul(L) * catMul(L);
+  }
+  // v3.10 CATFIX (balance-1-4, 16.12, D260): Кот сильнее от Казармы — своя поправка силы волн по уровням (CATFIX.lvMul), как у
+  // PATHV и START; ?catfix=0 убирает и правку Кота, и поправку
+  function catMul(L) {
+    const F = C().CATFIX;
+    return F && F.on && F.lvMul && L && F.lvMul[L.id] > 0 ? F.lvMul[L.id] : 1;
   }
   // v3.10 (v310-pathing, заказчик 15.12: «берём F и ребалансим»): вариант движения врагов несёт свою поправку силы волн
   // демо — PATHV.strMul[v] на все уровни × PATHV.lvMul[v][id уровня] (враги без беготни бьют чаще). Откат ?pathv=0 (или
@@ -5933,6 +5973,7 @@ WM.SPRITES_DEMO = {"ataman": {"ax": 0.4234, "ay": 0.9997, "vsThief": 2.2, "base"
         // v2.1: дальность и скорость линии, темп и крит, жизни Кота, охота и прыжок, невидимость, лечение
         range: ranged ? (M.range || L.range || cfg.ARC_RANGE) : 0, speed: (cfg.SPEED[o.kind] || L.speed || cfg.SPEED.inf) * (M.speedMul || 1) * (S.unitSpeedMul || 1),
         rate: st.rate || 1, crit: st.crit, lives: st.lives || 0, hunter: !!M.hunter, leap: M.leap || 0, leapCd: 0,
+        kite: kiteOf(o.kind, M), kiteT: 0, tauntT: 0,   // v3.10 CATFIX.kite: Кот прыгает из окружения наружу (null — к цели, как было)
         stealth: !!M.stealth, revealed: !M.stealth, hitIds: new Set(), critNext: false, healCd: M.heal || M.revive ? rand() * (S.atkRef || S.attackEvery) : 0, revive: M.revive || 0,   // rand() — только у лекарей: поток случайностей старых боёв не сдвигается
         freeShots: M.firstShots || 0,
         // ур. 6: лучники на спине (Живая башня) — ⚔ лучника × 2,1^звёзд; копилка выстрелов своя
@@ -7141,6 +7182,59 @@ WM.SPRITES_DEMO = {"ataman": {"ax": 0.4234, "ay": 0.9997, "vsThief": 2.2, "base"
     return c;
   }
 
+  // ---------- v3.10 CATFIX.kite (balance-1-4, 16.12): Кот уходит из окружения и уводит бьющих за собой ----------
+  // Заказчик 16.12: «передизайним абилку кота просто, пусть он выходит из боя (из окружения) наоборот и типа ведёт агро за
+  // собой». Был прыжок к цели в толпу (mech.leap; Дуэлянт — к самому сильному) — Кот уходил из строя и гиб. Теперь: когда
+  // его бьют kite.foes врагов и больше (или здоровье жизни ниже kite.hpFrac), Кот прыгает на kite.dist кл. туда, где врагов
+  // меньше всего (не ближе к штабу, чем его место в строю или где он стоит, не в своих), и kite.hold с стоит — бьёт, кто
+  // дошёл. Бившие его идут за ним сами (места врага — у отряда, sim двигает их с отрядом). kite.tauntS с после прыжка он
+  // зовёт к себе ждущих в kite.tauntR кл. — как провокация Стражей (assign, шаг 1). Перезарядка — kite.cd с (leapCd).
+  // Только новое движение (blockStep); ?path=old, ?catkite=0, ?catfix=0 — прыжок к цели, как было (k.kite null)
+  function kiteOf(kind, M) {
+    const F = C().CATFIX;
+    // kite.maxLeap: Сорвиголова и Тень (leap 99 — через весь строй к самому сильному, это их рисунок) прыгают, как было
+    return kind === 'cat' && M.leap && F && F.on && F.kite && PN() && !(F.kite.maxLeap != null && M.leap > F.kite.maxLeap) ? F.kite : null;
+  }
+  function kiteStep(b, k, dt) {
+    const K = k.kite;
+    if (k.tauntT > 0) { k.tauntT -= dt; k.provokeR = k.tauntT > 0 ? K.tauntR || 0 : 0; }
+    if (k.kiteT > 0) { k.kiteT -= dt; return 1; }
+    if (k.leapCd > 0) return 0;
+    const att = attackersOf(b, k);
+    if (!att.length || (att.length < (K.foes || 3) && k.pool > (K.hpFrac || 0) * k.H)) return 0;
+    const S = C().SIM, D = K.dist || 2;
+    let cx = 0, cy = 0;
+    for (const e of att) { cx += e.x; cy += e.y; }
+    cx /= att.length; cy /= att.length;
+    const cd = Math.hypot(k.x - cx, k.y - cy) || 1;
+    // назад (к штабу) — не дальше своего места в строю и не больше чем на полпрыжка: уводит вбок, а не на стрелков и штаб
+    const yMax = Math.min(Math.max(k.hy, k.y), k.y + D * 0.5), yMin = Math.min(S.minBlockY, k.y);
+    const foes = b.enemies.filter((e) => !e.dead && !e.gone && e.y > -0.5);
+    let best = null, bs = Infinity;
+    for (const r of [D, D * 0.6]) for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * 2 * Math.PI;
+      const x = edgeX(b, k.x + Math.cos(a) * r, k.br), y = Math.max(yMin, Math.min(yMax, k.y + Math.sin(a) * r));
+      if (dist(x, y, k.x, k.y) < 0.8) continue;
+      let s = 0;
+      for (const e of foes) { const d = dist(x, y, e.x, e.y); if (d < 2) s += (2 - d) * (2 - d); }   // теснота врагов у точки
+      for (const q of b.blocks) {   // не в своих и не к стрелкам: за Котом бегут враги
+        if (q === k || q.dead) continue;
+        const d = dist(x, y, q.x, q.y) - q.br - k.br;
+        if (d < 0.1) s += 100;
+        else if (!q.melee && d < 1.5) s += 4 * (1.5 - d) * (1.5 - d);
+      }
+      s -= 0.3 * ((x - k.x) * (k.x - cx) + (y - k.y) * (k.y - cy)) / (cd * r);   // при равной тесноте — прочь от бьющих
+      if (s < bs) { bs = s; best = [x, y]; }
+    }
+    if (!best) return 0;
+    const x0 = k.x, y0 = k.y;
+    k.x = best[0]; k.y = best[1];
+    stopBlock(k);
+    k.leapCd = K.cd || 3; k.kiteT = K.hold || 0; k.tauntT = K.tauntS || 0; k.provokeR = k.tauntT > 0 ? K.tauntR || 0 : 0;
+    b.events.push({ type: 'leap', block: k.idx, x0, y0, x1: k.x, y1: k.y, kite: true });
+    return 2;
+  }
+
   // ---------- v3.5 (v35-pathing): ход и удары блока (SIM.path 'new') ----------
   // Было (v3.4, ветка old в step): цель хода — ближайший враг заново каждые 0,1 с, шаг — сразу к нему на полной скорости:
   // в толпе блок рыскал от врага к врагу (разворот 1–3 раза в секунду, стрелки и Маги — чаще всех); Стражи и Щитоносцы
@@ -7152,7 +7246,9 @@ WM.SPRITES_DEMO = {"ataman": {"ax": 0.4234, "ay": 0.9997, "vsThief": 2.2, "base"
   // Резерв: рукопашный блок, простоявший без дела на краю поводка P.reserveS с, идёт подкреплением (поводок × P.reserveMul).
   function blockStep(b, k, dt, frontMeleeY) {
     const cfg = C(), S = cfg.SIM, A = cfg.ARENA, P = looseP(k, PN());   // v3.9: у рассыпного — свои retarget, hyst, поводок
-    const special = (k.hunter && breacher(b, k)) || (k.melee && k.mech.aim === 'strongest' && strongestNear(b, k, k.leap >= 99 ? 99 : 3 + k.leap)) || null;
+    // v3.10 CATFIX.kite: Кот с прыжком наружу выбирает сильнейшего только рядом (kite.aimR кл.) — не идёт к нему через толпу
+    const aimR = k.kite && k.kite.aimR != null ? k.kite.aimR : k.leap >= 99 ? 99 : 3 + k.leap;
+    const special = (k.hunter && breacher(b, k)) || (k.melee && k.mech.aim === 'strongest' && strongestNear(b, k, aimR)) || null;
     const nearest = nearestEnemy(b, k.x, k.y);
     // v3.8 (D141, спека demo.json → enemies.runner.behaviour): идущие к штабу (Шустрик; все после падения стены) — цель стрелков
     // как обычная; рукопашные бьют их, только если те пробегают в досягаемости, и не гонятся (цель хода — без них, как было)
@@ -7183,7 +7279,10 @@ WM.SPRITES_DEMO = {"ataman": {"ax": 0.4234, "ay": 0.9997, "vsThief": 2.2, "base"
         }
         k.fixed = k.planted || pressed || inReach0;
       } else k.fixed = k.hold;
-      if (near && k.leap && nd > reach && k.leapCd <= 0 && near.y > -0.5 && (k.leap >= 99 || nd <= reach + k.leap)) {
+      const kj = k.kite ? kiteStep(b, k, dt) : 0;   // v3.10 CATFIX.kite: 2 — прыгнул из окружения, 1 — стоит после прыжка
+      if (kj === 2) leaped = true;
+      else if (kj === 1) stopBlock(k);   // ждёт тех, кто бежит за ним; бьёт, кто дошёл
+      else if (near && k.leap && !k.kite && nd > reach && k.leapCd <= 0 && near.y > -0.5 && (k.leap >= 99 || nd <= reach + k.leap)) {
         // прыжок к цели (Кот: 1,5–3 кл., Сорвиголова и Тень — к любой цели) — как было
         leaped = true;
         const ux = (k.x - near.x) / (nd || 1), uy = (k.y - near.y) / (nd || 1);
@@ -28144,7 +28243,7 @@ WM.META_ISL = {"island_c1": [0.5, 0.64], "island_c2": [0.5, 0.64], "island_c3": 
     if (!D || !D.chapters || !A) return { ok: false, text: 'ADAPT: нет демо-данных или блока config.js ADAPT', fails: ['нет данных'] };
     const lvOf = (id) => JSON.parse(JSON.stringify(D.chapters.flatMap((ch) => ch.levels).find((L) => L.id === id)).replace(/"\$pick1"/g, '"M1"').replace(/"\$pick"/g, '"mage"'));
     // v3.10: поправка силы волн варианта движения (PATHV.strMul, game.js pathMul) — не про адаптивность: проверки без неё
-    withCfg({ ECON_MODE: 'demo', 'PATHV.v': null }, () => {
+    withCfg({ ECON_MODE: 'demo', 'PATHV.v': null, 'CATFIX.lvMul': null }, () => {   // v3.10: и поправка уровней CATFIX
       // без флага
       withCfg({ 'ADAPT.on': false }, () => {
         const L = lvOf('c1l3'), s = G().newGame(5, L);
@@ -28262,7 +28361,52 @@ WM.META_ISL = {"island_c1": [0.5, 0.64], "island_c2": [0.5, 0.64], "island_c3": 
     return { ok: !fails.length, text: out.join('\n'), fails };
   }
 
-  WM.tests = { merge, simBatch, deep, botBatch, botDemo, botPlay, botRun, specFromField, pathsOf, simCases, withProfile, withCfg, barracks, pathBattles, pathStats, idleStats, contactScene, power, powerPlay, branchSpread, v36, adapt, start };
+  // v3.10 CATFIX (balance-1-4, 16.12): жизнь Кота — ещё темп и 🛡; прыжок Кота — из окружения наружу (не к штабу), бившие идут
+  // за ним; ?catfix=0 — Кот как был (жизнь — только 🛡, прыжок к цели, поправки уровней нет)
+  function catfix() {
+    const out = [], fails = [], ok = (c, msg) => { if (!c) fails.push(msg); };
+    const F = C().CATFIX, PW = WM.power;
+    if (!F) return { ok: false, text: 'CATFIX: нет блока config.js', fails: ['нет блока'] };
+    try {
+      const sq = (rec) => ({ type: 'cat', lvl: 4, uid: 'C4s', stars: 0, forges: [], recruits: rec, pos: [0, 0] });
+      const on = { 'CATFIX.on': true, 'CATFIX.life': { atk: 0, rate: 0.15, hp: 0.15 } }, off = { 'CATFIX.on': false };
+      const s0 = withCfg(off, () => PW.squadStats(sq(8), 0, 0)), s1 = withCfg(on, () => PW.squadStats(sq(8), 0, 0));
+      ok(s1.a === s0.a && Math.abs(s1.rate / s0.rate - 2.2) < 1e-9 && Math.abs(s1.h / s0.h - 2.2) < 1e-9, `8 жизней — темп и 🛡 × 2,2, ⚔ тот же: ⚔ ×${(s1.a / s0.a).toFixed(3)}, темп ×${(s1.rate / s0.rate).toFixed(3)}, 🛡 ×${(s1.h / s0.h).toFixed(3)}`);
+      const z0 = withCfg(off, () => PW.squadStats(sq(0), 0, 0)), z1 = withCfg(on, () => PW.squadStats(sq(0), 0, 0));
+      ok(z0.a === z1.a && z0.h === z1.h && z0.rate === z1.rate, 'без жизней Кот изменился');
+      out.push(`C4s, 8 жизней: темп ${s0.rate} → ${s1.rate.toFixed(1)}, 🛡 жизни ${Math.round(s0.h)} → ${Math.round(s1.h)}`);
+      // бой: Дуэлянт в окружении (волна 8) — прыжок наружу, не к штабу, бившие идут за ним
+      const fight = (patch) => withCfg(patch, () => {
+        const spec = specFromField(['I4g C4k ..', '.. A4s ..', '.. .. ..', '.. HQ ..'], { '0,0': 5, '0,1': 6, '1,1': 5 });
+        const b = WM.sim.create(spec, C().WAVES[7], { seed: 11 }), k = b.blocks.find((q) => q.kind === 'cat'), jumps = [];
+        while (!b.done && b.t < C().SIM.battleTimeoutS + 5) {
+          const att = b.enemies.filter((e) => !e.dead && !e.gone && e.block === k.idx && e.state === 'fight').map((e) => e.id);
+          WM.sim.step(b, b.dt);
+          for (const e of b.events) if (e.type === 'leap' && e.block === k.idx) jumps.push({ e, hy: k.hy, att, t: b.t });
+          for (const j of jumps) if (j.follow == null && b.t >= j.t + 0.5) j.follow = j.att.filter((id) => { const en = b.enemyById[id]; return en && !en.dead && en.block === k.idx; }).length;
+          b.events.length = 0;
+        }
+        return { jumps, res: b.result };
+      });
+      const A = fight({ 'CATFIX.on': true }), B = fight({ 'CATFIX.on': false });
+      const out1 = A.jumps.filter((j) => j.e.kite), D = (F.kite || {}).dist || 2;
+      ok(out1.length > 0, 'Кот в окружении не прыгнул наружу');
+      ok(out1.every((j) => j.e.y1 <= Math.max(j.hy, j.e.y0) + 1e-6 && j.e.y1 <= j.e.y0 + D * 0.5 + 1e-6), 'прыжок наружу — ближе к штабу, чем можно');
+      const fl = out1.filter((j) => j.att.length && j.follow != null);
+      ok(fl.some((j) => j.follow > 0), 'за Котом после прыжка никто не пошёл');
+      ok(!B.jumps.some((j) => j.e.kite), '?catfix=0: прыжок наружу остался');
+      out.push(`бой (волна 8, Дуэлянт с 6 жизнями): прыжков наружу ${out1.length}; бивших в миг прыжка ${fl.reduce((s, j) => s + j.att.length, 0)}, через 0,5 с у Кота из них ${fl.reduce((s, j) => s + j.follow, 0)}; ?catfix=0 — прыжков к цели ${B.jumps.length}`);
+      // поправка уровней — только при флаге
+      const L = { id: Object.keys(F.lvMul || {})[0] || 'c1l3', str: [1, 1, 1] };
+      const m1 = withCfg({ 'CATFIX.on': true }, () => G().strOf({ lv: L }, 1)), m0 = withCfg({ 'CATFIX.on': false }, () => G().strOf({ lv: L }, 1));
+      ok(m0 === withCfg({ 'CATFIX.on': false }, () => G().pathMul(L)), '?catfix=0: поправка уровня осталась');
+      out.push(`поправка уровня ${L.id}: ×${(m1 / m0).toFixed(3)} (выкл — ×1)`);
+    } catch (e) { fails.push('исключение: ' + (e && e.message)); }
+    out.unshift(`v3.10 CATFIX: ${fails.length ? 'ОШИБКИ — ' + fails.join('; ') : 'всё сходится'}`);
+    return { ok: !fails.length, text: out.join('\n'), fails };
+  }
+
+  WM.tests = { merge, simBatch, deep, botBatch, botDemo, botPlay, botRun, specFromField, pathsOf, simCases, withProfile, withCfg, barracks, pathBattles, pathStats, idleStats, contactScene, power, powerPlay, branchSpread, v36, adapt, start, catfix };
 })();
 
 ;
